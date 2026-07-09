@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bundle Size Estimator - Real Gzip Size & Load Time</title>
+<meta name="description" content="Paste JavaScript or CSS to measure its raw size and real gzip size (compressed in your browser via CompressionStream), estimate brotli, and see download times. 100% client-side, nothing uploaded." />
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; line-height: 1.55; color: #1a1a22; background: #fff; }
+  main { max-width: 720px; margin: 0 auto; padding: 40px 20px 60px; }
+  h1 { font-size: 1.7rem; }
+  p.lead { color: #555; }
+  textarea { width: 100%; font-family: ui-monospace, monospace; font-size: .9rem; padding: 12px; border: 1px solid #ccc; border-radius: 10px; }
+  .row { display: flex; gap: 8px; margin: 10px 0 18px; }
+  button { padding: 10px 18px; border-radius: 8px; border: 1px solid #10b981; cursor: pointer; font-weight: 600; }
+  .primary { background: #10b981; color: #fff; }
+  .ghost { background: transparent; color: inherit; border-color: #ccc; }
+  .cards { display: flex; gap: 8px; flex-wrap: wrap; }
+  .card { flex: 1 1 150px; padding: 12px 14px; border: 1px solid #ddd; border-radius: 10px; }
+  .card .k { color: #666; font-size: .8rem; } .card .v { font-weight: 700; font-size: 1.3rem; }
+  .transfer { border: 1px solid #ddd; border-radius: 10px; padding: 12px 14px; margin-top: 12px; }
+  .transfer .line { display: flex; justify-content: space-between; border-bottom: 1px solid #eee; padding: 4px 0; }
+  .budget { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: #f8fafc; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 6px; color: #fff; font-size: .85rem; margin-right: 8px; }
+  footer { margin-top: 40px; font-size: 13px; color: #777; }
+  a { color: #10b981; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Bundle size estimator</h1>
+  <p class="lead">Paste your JavaScript or CSS below. This measures the raw size and the <strong>real gzip size</strong> (compressed in your browser with the CompressionStream API), estimates brotli, and shows download times on typical connections. Nothing is uploaded.</p>
+
+  <textarea id="code" rows="7" spellcheck="false" placeholder="Paste your JS or CSS here..."></textarea>
+  <div class="row">
+    <button class="primary" id="measure" type="button">Measure</button>
+    <button class="ghost" id="clear" type="button">Clear</button>
+  </div>
+  <div id="out"></div>
+
+  <h2>How this is calculated</h2>
+  <ul style="color:#555">
+    <li>Raw size is the exact UTF-8 byte length of the text.</li>
+    <li>Gzip size is measured live in your browser with the CompressionStream API - a real number, not an estimate.</li>
+    <li>Brotli is estimated (about 15% smaller than gzip); your CDN's real brotli may differ.</li>
+    <li>Download times assume typical throughput (Slow 4G 1.6 Mbps, Fast 4G 9 Mbps, broadband 30 Mbps) and are estimates.</li>
+  </ul>
+
+  <footer>Live version (6 languages): <a href="https://vuetelemetry.com/bundle-size-estimator">vuetelemetry.com/bundle-size-estimator</a> - MIT licensed.</footer>
+</main>
+<script>
+  var SPEEDS = [["Slow 4G", 1.6], ["Fast 4G", 9], ["Broadband", 30]];
+  function fmtKB(b){ return b < 1024 ? b + " B" : (b/1024).toFixed(b < 102400 ? 1 : 0) + " KB"; }
+  function fmtTime(ms){ return ms < 1000 ? Math.round(ms) + " ms" : (ms/1000).toFixed(2) + " s"; }
+  async function gzipSize(text){
+    if (typeof CompressionStream === "undefined") return null;
+    var bytes = new TextEncoder().encode(text);
+    var cs = new CompressionStream("gzip");
+    var w = cs.writable.getWriter(); w.write(bytes); w.close();
+    var r = cs.readable.getReader(); var total = 0;
+    for(;;){ var res = await r.read(); if (res.done) break; total += res.value.length; }
+    return total;
+  }
+  var out = document.getElementById("out");
+  document.getElementById("clear").addEventListener("click", function(){ document.getElementById("code").value = ""; out.replaceChildren(); });
+  document.getElementById("measure").addEventListener("click", async function(){
+    out.replaceChildren();
+    var code = document.getElementById("code").value;
+    if (!code.trim()){ var p = document.createElement("p"); p.style.color="#777"; p.textContent = "Paste some code to measure it."; out.appendChild(p); return; }
+    var raw = new TextEncoder().encode(code).length;
+    var gz = await gzipSize(code);
+    var brotli = gz ? Math.round(gz * 0.85) : null;
+
+    var cards = document.createElement("div"); cards.className = "cards";
+    [["Raw", fmtKB(raw), ""],["Gzip (measured)", gz!=null?fmtKB(gz):"-", "#10b981"],["Brotli (estimate)", brotli!=null?fmtKB(brotli):"-", ""]].forEach(function(c){
+      var d = document.createElement("div"); d.className="card";
+      var k = document.createElement("div"); k.className="k"; k.textContent=c[0];
+      var v = document.createElement("div"); v.className="v"; v.textContent=c[1]; if(c[2]) v.style.color=c[2];
+      d.appendChild(k); d.appendChild(v); cards.appendChild(d);
+    });
+    out.appendChild(cards);
+
+    if (gz != null){
+      var budget = gz <= 102400 ? ["Lean","#10b981"] : gz <= 174080 ? ["Getting heavy","#f59e0b"] : ["Heavy","#ef4444"];
+      var bd = document.createElement("div"); bd.className="budget";
+      var badge = document.createElement("span"); badge.className="badge"; badge.style.background=budget[1]; badge.textContent=budget[0];
+      var note = document.createElement("span"); note.style.color="#555"; note.style.fontSize=".9rem";
+      note.textContent = "Rough guide for a single JS bundle (gzipped): under ~100 KB is lean, ~100-170 KB is getting heavy, over ~170 KB is heavy on slower devices.";
+      bd.appendChild(badge); bd.appendChild(note); out.appendChild(bd);
+
+      var tr = document.createElement("div"); tr.className="transfer";
+      var th = document.createElement("div"); th.style.fontWeight="600"; th.style.marginBottom="6px"; th.textContent="Estimated download time"; tr.appendChild(th);
+      SPEEDS.forEach(function(sp){
+        var line = document.createElement("div"); line.className="line";
+        var a = document.createElement("span"); a.style.color="#666"; a.textContent=sp[0];
+        var b = document.createElement("span"); b.style.fontWeight="600"; b.textContent=fmtTime((gz*8)/(sp[1]*1e6)*1000);
+        line.appendChild(a); line.appendChild(b); tr.appendChild(line);
+      });
+      out.appendChild(tr);
+    }
+  });
+</script>
+</body>
+</html>
